@@ -139,6 +139,18 @@ export async function initIndexes(db = null) {
     },
   ]);
 
+  // 19. kitchen_stations
+  await targetDb.createCollection('kitchen_stations').catch(() => {});
+
+  // 20. counters
+  await targetDb.createCollection('counters').catch(() => {});
+
+  // 21. master_data_revisions
+  await targetDb.createCollection('master_data_revisions').catch(() => {});
+
+  // 22. meta_revisions
+  await targetDb.createCollection('meta_revisions').catch(() => {});
+
   return true;
 }
 

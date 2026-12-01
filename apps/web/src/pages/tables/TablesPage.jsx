@@ -121,6 +121,13 @@ export const TablesPage = () => {
       return true;
     }
   });
+  const [updatingTableId, setUpdatingTableId] = useState(() => location.state?.updatingTableId || null);
+
+  useEffect(() => {
+    if (location.state?.updatingTableId) {
+      setUpdatingTableId(location.state.updatingTableId);
+    }
+  }, [location.state]);
 
   // Dining Areas Modal State
   const [isAreaModalOpen, setIsAreaModalOpen] = useState(false);
@@ -256,6 +263,7 @@ export const TablesPage = () => {
       console.error('Failed to load table floor:', err);
     } finally {
       setLoading(false);
+      setUpdatingTableId(null);
     }
   };
 
@@ -745,21 +753,24 @@ export const TablesPage = () => {
                 .map((tbl) => {
                   const statusConfig = getTableStatusConfig(tbl.status, t) || getTableStatusConfig(TABLE_STATUS.AVAILABLE, t);
                   const cleanTableNo = String(tbl.tableNo || '').trim().replace(/^T-?/i, '');
-                  const hasDraft = tbl.status === TABLE_STATUS.AVAILABLE && hasTableDraft(tbl.id);
+                  const isUpdatingTable = Boolean(updatingTableId && String(tbl.id) === String(updatingTableId));
+                  const hasDraft = !isUpdatingTable && tbl.status === TABLE_STATUS.AVAILABLE && hasTableDraft(tbl.id);
 
                   return (
                     <div
                       key={tbl.id}
                       onClick={() => {
-                        if (!tbl.isActive) return;
+                        if (!tbl.isActive || isUpdatingTable) return;
                         navigate(`/orders/new?tableId=${tbl.id}&from=tables`, {
                           state: { table: tbl, activeOrder: tbl.activeOrder || null }
                         });
                       }}
-                      className={`rounded-2xl border bg-white p-3 shadow-2xs transition-all flex flex-col justify-between min-h-[125px] cursor-pointer active:scale-[0.98] ${
+                      className={`rounded-2xl border bg-white p-3 shadow-2xs transition-all flex flex-col justify-between min-h-[125px] ${
                         !tbl.isActive
                           ? 'opacity-50 border-dashed border-slate-300 cursor-not-allowed'
-                          : 'hover:border-blue-500 hover:shadow-xs border-slate-200'
+                          : isUpdatingTable
+                          ? 'border-blue-300 bg-blue-50/40 cursor-wait'
+                          : 'cursor-pointer active:scale-[0.98] hover:border-blue-500 hover:shadow-xs border-slate-200'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-1">
@@ -768,7 +779,12 @@ export const TablesPage = () => {
                             T-{cleanTableNo}
                           </h3>
                         </div>
-                        {hasDraft ? (
+                        {isUpdatingTable ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                            <span className="inline-block animate-spin rounded-full h-2.5 w-2.5 border-2 border-blue-600 border-t-transparent" />
+                            Updating...
+                          </span>
+                        ) : hasDraft ? (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
                             Draft
                           </span>
@@ -780,28 +796,35 @@ export const TablesPage = () => {
                         )}
                       </div>
 
-                      <div className="flex items-center justify-between text-xs text-slate-500 font-semibold pt-2 border-t border-slate-100 mt-2">
-                        <div className="flex items-center gap-1 text-[11px]">
-                          <Users className="w-3 h-3 text-slate-400 shrink-0" />
-                          <span>{tbl.capacity} Pax</span>
+                      {isUpdatingTable ? (
+                        <div className="flex flex-col items-center justify-center py-3 gap-1.5 text-blue-600">
+                          <div className="inline-block animate-spin rounded-full h-6 w-6 border-2 border-blue-600 border-t-transparent" />
+                          <span className="text-[11px] font-semibold text-slate-500">Syncing status...</span>
                         </div>
-                        <div className="flex items-center gap-1.5">
-                          {tbl.status !== TABLE_STATUS.AVAILABLE && (
-                            <button
-                              type="button"
-                              onClick={(e) => handleOpenTransfer(tbl, e)}
-                              className="px-2 py-0.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 text-[10px] font-bold flex items-center gap-1 active:scale-95 transition-transform"
-                              title="Swipe / Shift Table Order"
-                            >
-                              <ArrowRightLeft className="w-3 h-3" />
-                              <span>Swipe</span>
-                            </button>
-                          )}
-                          <span className="text-[11px] font-bold text-blue-600">
-                            {tbl.status === TABLE_STATUS.AVAILABLE ? (hasDraft ? 'Resume →' : '+ Order') : 'Order →'}
-                          </span>
+                      ) : (
+                        <div className="flex items-center justify-between text-xs text-slate-500 font-semibold pt-2 border-t border-slate-100 mt-2">
+                          <div className="flex items-center gap-1 text-[11px]">
+                            <Users className="w-3 h-3 text-slate-400 shrink-0" />
+                            <span>{tbl.capacity} Pax</span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {tbl.status !== TABLE_STATUS.AVAILABLE && (
+                              <button
+                                type="button"
+                                onClick={(e) => handleOpenTransfer(tbl, e)}
+                                className="px-2 py-0.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 text-[10px] font-bold flex items-center gap-1 active:scale-95 transition-transform"
+                                title="Swipe / Shift Table Order"
+                              >
+                                <ArrowRightLeft className="w-3 h-3" />
+                                <span>Swipe</span>
+                              </button>
+                            )}
+                            <span className="text-[11px] font-bold text-blue-600">
+                              {tbl.status === TABLE_STATUS.AVAILABLE ? (hasDraft ? 'Resume →' : '+ Order') : 'Order →'}
+                            </span>
+                          </div>
                         </div>
-                      </div>
+                      )}
                     </div>
                   );
                 })}
@@ -925,10 +948,11 @@ export const TablesPage = () => {
                 const statusConfig = getTableStatusConfig(tbl.status, t) || getTableStatusConfig(TABLE_STATUS.AVAILABLE, t);
                 const isBillPending = tbl.status === TABLE_STATUS.BILL_PENDING || tbl.status === 'BILLING' || tbl.status === 'PAYMENT_PENDING';
                 const cleanTableNo = String(tbl.tableNo || '').trim().replace(/^T-?/i, '');
+                const isUpdatingTable = Boolean(updatingTableId && String(tbl.id) === String(updatingTableId));
 
                 // Common for all: Clicking table redirects directly to add/update order page
                 const handleCardClick = () => {
-                  if (!tbl.isActive) return;
+                  if (!tbl.isActive || isUpdatingTable) return;
                   navigate(`/orders/new?tableId=${tbl.id}&from=tables`, {
                     state: { table: tbl, activeOrder: tbl.activeOrder || null }
                   });
@@ -938,10 +962,12 @@ export const TablesPage = () => {
                   <div
                     key={tbl.id}
                     onClick={handleCardClick}
-                    className={`relative rounded-2xl border bg-white p-3.5 sm:p-5 shadow-xs transition-all flex flex-col justify-between min-h-[160px] sm:h-44 cursor-pointer ${
+                    className={`relative rounded-2xl border bg-white p-3.5 sm:p-5 shadow-xs transition-all flex flex-col justify-between min-h-[160px] sm:h-44 ${
                       !tbl.isActive
                         ? 'opacity-50 border-dashed border-slate-300 cursor-not-allowed'
-                        : 'hover:shadow-md hover:border-blue-500 hover:scale-[1.01]'
+                        : isUpdatingTable
+                        ? 'border-blue-300 bg-blue-50/40 cursor-wait'
+                        : 'cursor-pointer hover:shadow-md hover:border-blue-500 hover:scale-[1.01]'
                     }`}
                   >
                     {/* Top Info */}
@@ -955,24 +981,38 @@ export const TablesPage = () => {
                         </h3>
                       </div>
 
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${statusConfig.color}`}
-                      >
-                        <span className={`w-1.5 h-1.5 rounded-full ${statusConfig.dot}`}></span>
-                        {statusConfig.label}
-                      </span>
+                      {isUpdatingTable ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                          <span className="inline-block animate-spin rounded-full h-2.5 w-2.5 border-2 border-blue-600 border-t-transparent" />
+                          Updating...
+                        </span>
+                      ) : (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${statusConfig.color}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${statusConfig.dot}`}></span>
+                          {statusConfig.label}
+                        </span>
+                      )}
                     </div>
 
-                    {/* Capacity & Attributes */}
-                    <div className="my-1.5 sm:my-2">
-                      <div className="flex items-center gap-1 text-[11px] sm:text-xs text-slate-600 font-semibold">
-                        <Users className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span>{t('tables.seats', { count: tbl.capacity }, `${formatNumber(tbl.capacity)} Pax`)}</span>
+                    {isUpdatingTable ? (
+                      <div className="flex-1 flex flex-col items-center justify-center gap-2 text-blue-600">
+                        <div className="inline-block animate-spin rounded-full h-7 w-7 border-2 border-blue-600 border-t-transparent" />
+                        <span className="text-xs font-semibold text-slate-500">Updating table status...</span>
                       </div>
-                    </div>
+                    ) : (
+                      <>
+                        {/* Capacity & Attributes */}
+                        <div className="my-1.5 sm:my-2">
+                          <div className="flex items-center gap-1 text-[11px] sm:text-xs text-slate-600 font-semibold">
+                            <Users className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span>{t('tables.seats', { count: tbl.capacity }, `${formatNumber(tbl.capacity)} Pax`)}</span>
+                          </div>
+                        </div>
 
-                    {/* Bottom Actions */}
-                    <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1 text-xs">
+                        {/* Bottom Actions */}
+                        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1 text-xs">
                       {tbl.status === TABLE_STATUS.AVAILABLE ? (
                         <button
                           onClick={(e) => {
@@ -1059,6 +1099,8 @@ export const TablesPage = () => {
                     </div>
                   )}
                 </div>
+                      </>
+                    )}
               </div>
             );
           })}

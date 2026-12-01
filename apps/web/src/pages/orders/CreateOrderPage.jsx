@@ -788,7 +788,10 @@ export const CreateOrderPage = () => {
       cacheInvalidationService.invalidateOrders('branch-main');
 
       // Redirect to list of tables screen
-      navigate('/tables');
+      const targetTableId = selectedTable?.id || null;
+      navigate('/tables', {
+        state: targetTableId ? { updatingTableId: targetTableId } : undefined
+      });
     } catch (err) {
       setActionError(err.message || 'Failed to submit order.');
     } finally {
@@ -843,7 +846,10 @@ export const CreateOrderPage = () => {
       cacheInvalidationService.invalidateOrders('branch-main');
 
       // Redirect to list of tables screen
-      navigate('/tables');
+      const targetTableId = selectedTable?.id || null;
+      navigate('/tables', {
+        state: targetTableId ? { updatingTableId: targetTableId } : undefined
+      });
     } catch (err) {
       setActionError(err.message || 'Failed to update order.');
     } finally {
@@ -1011,7 +1017,10 @@ export const CreateOrderPage = () => {
       }
       setExistingOrder(null);
       setCart([]);
-      navigate('/tables');
+      const targetTableId = selectedTable?.id || targetOrder?.tableId || null;
+      navigate('/tables', {
+        state: targetTableId ? { updatingTableId: targetTableId } : undefined
+      });
     } catch (err) {
       setActionError(err.message || 'Failed to generate bill.');
     } finally {
@@ -1073,7 +1082,10 @@ export const CreateOrderPage = () => {
       setCart([]);
 
       // Redirect to tables list where table is now available
-      navigate('/tables');
+      const targetTableId = selectedTable?.id || targetOrder?.tableId || null;
+      navigate('/tables', {
+        state: targetTableId ? { updatingTableId: targetTableId } : undefined
+      });
     } catch (err) {
       setActionError(err.message || 'Failed to print receipt.');
     } finally {
@@ -1132,13 +1144,15 @@ export const CreateOrderPage = () => {
       setCart(originalItems);
     }
 
-    // Notify Kitchen, Admin, and Reception on cancel/clear
-    notificationRepository.createNotification({
-      eventType: 'ORDER_CANCELLED',
-      title: currentTableNo ? `Order Cancelled: Table ${currentTableNo}` : 'Order Cancelled',
-      message: `${isDraftClear ? 'Draft cleared' : 'Order modifications cancelled'} for Table ${currentTableNo || '-'} by ${user?.name || 'Captain'}.`,
-      metadata: { tableNo: currentTableNo, tableId: selectedTable?.id || null }
-    }).catch(() => {});
+    // Notify Kitchen, Admin, and Reception only when clearing an unsubmitted draft
+    if (isDraftClear) {
+      notificationRepository.createNotification({
+        eventType: 'ORDER_CANCELLED',
+        title: currentTableNo ? `Order Cancelled: Table ${currentTableNo}` : 'Order Cancelled',
+        message: `Draft cleared for Table ${currentTableNo || '-'} by ${user?.name || 'Captain'}.`,
+        metadata: { tableNo: currentTableNo, tableId: selectedTable?.id || null }
+      }).catch(() => {});
+    }
 
     // Redirect to list of tables screen
     navigate('/tables');

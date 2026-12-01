@@ -7,6 +7,7 @@ import { getDatabase, closeMongoConnection } from '../config/database.js';
 export const COLLECTIONS_TO_BACKUP = [
   'branches',
   'areas',
+  'kitchen_stations',
   'tables',
   'categories',
   'products',
@@ -24,6 +25,8 @@ export const COLLECTIONS_TO_BACKUP = [
   'audit_logs',
   'counters',
   'idempotency_keys',
+  'master_data_revisions',
+  'meta_revisions',
 ];
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
