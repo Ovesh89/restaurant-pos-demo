@@ -146,7 +146,7 @@ export const OrdersPage = () => {
       const actor = { id: user?.id || 'staff', name: user?.name || 'Staff' };
       await orderRepository.confirmOrder(orderTargetId, actor);
       if (selectedOrder && (selectedOrder.id === orderTargetId || selectedOrder._id === orderTargetId || selectedOrder.orderNo === orderTargetId)) {
-        const fresh = await orderRepository.getOrder(orderTargetId).catch(() => null);
+        const fresh = await orderRepository.getOrderById(orderTargetId).catch(() => null);
         if (fresh) setSelectedOrder(fresh);
       }
       if (statusActionTarget && (statusActionTarget.id === orderTargetId || statusActionTarget._id === orderTargetId || statusActionTarget.orderNo === orderTargetId)) {

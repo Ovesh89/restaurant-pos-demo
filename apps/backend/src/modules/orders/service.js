@@ -20,6 +20,36 @@ import { orderRepository, orderEventRepository } from './repositories.js';
 import { resolveOperationalTimeRange } from '../../utils/operationalTime.js';
 
 
+export function recalculateItemLineAmounts(item, newQty, now = utcNowIso()) {
+  const unitPrice = formatMoney(item.unitPrice ?? item.price ?? 0);
+  const taxConfig = item.taxConfig || { rate: '5.00', mode: 'EXCLUSIVE' };
+  const lineSubtotalDec = roundMoney(toDecimal(unitPrice).times(newQty));
+  const taxRateDec = toDecimal(taxConfig.rate ?? '5.00');
+  const taxMode = String(taxConfig.mode || 'EXCLUSIVE').toUpperCase();
+
+  let lineTaxDec;
+  let lineTotalDec;
+  if (taxMode === 'INCLUSIVE') {
+    const divisor = toDecimal(1).plus(taxRateDec.div(100));
+    lineTaxDec = roundMoney(lineSubtotalDec.minus(lineSubtotalDec.div(divisor)));
+    lineTotalDec = lineSubtotalDec;
+  } else {
+    lineTaxDec = roundMoney(lineSubtotalDec.times(taxRateDec.div(100)));
+    lineTotalDec = roundMoney(lineSubtotalDec.plus(lineTaxDec));
+  }
+
+  return {
+    ...item,
+    quantity: newQty,
+    unitPrice,
+    taxConfig,
+    taxAmount: formatMoney(lineTaxDec),
+    lineSubtotal: formatMoney(lineSubtotalDec),
+    lineTotal: formatMoney(lineTotalDec),
+    updatedAt: now,
+  };
+}
+
 export function calculateOrderFinancials(items = []) {
   let subtotalDec = toDecimal(0);
   let taxTotalDec = toDecimal(0);
@@ -771,7 +801,28 @@ class OrderService {
         changeType: 'ADD',
       }));
 
-    const newOrderItems = [...(order.items || []), ...capturedNewItems];
+    const newOrderItems = [...(order.items || [])];
+    for (const newItem of capturedNewItems) {
+      const matchIdx = newOrderItems.findIndex(
+        (it) =>
+          (it.status || 'ACTIVE') !== 'CANCELLED' &&
+          ((newItem.productId && String(it.productId) === String(newItem.productId)) ||
+            (!newItem.productId &&
+              String(it.productName || '').toLowerCase() === String(newItem.productName || '').toLowerCase())) &&
+          formatMoney(it.unitPrice ?? it.price ?? 0) === formatMoney(newItem.unitPrice ?? 0)
+      );
+      if (matchIdx !== -1) {
+        const existing = newOrderItems[matchIdx];
+        const combinedQty = Number(existing.quantity || 0) + Number(newItem.quantity || 0);
+        const recalculated = recalculateItemLineAmounts(existing, combinedQty, now);
+        newOrderItems[matchIdx] = {
+          ...recalculated,
+          note: newItem.note || existing.note || '',
+        };
+      } else {
+        newOrderItems.push(newItem);
+      }
+    }
     const financials = calculateOrderFinancials(newOrderItems);
 
     let updatedOrder = await orderRepository.updateById(canonicalOrderId, {
@@ -1239,13 +1290,7 @@ class OrderService {
 
     const now = utcNowIso();
     const targetItem = items[targetIdx];
-    const unitPrice = Number(targetItem.unitPrice ?? targetItem.price ?? 0);
-    items[targetIdx] = {
-      ...targetItem,
-      quantity: nextQty,
-      lineTotal: Math.round(unitPrice * nextQty * 100) / 100,
-      updatedAt: now,
-    };
+    items[targetIdx] = recalculateItemLineAmounts(targetItem, nextQty, now);
 
     const financials = calculateOrderFinancials(items);
     const updatedOrder = await orderRepository.updateById(canonicalOrderId, {

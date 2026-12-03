@@ -333,11 +333,13 @@ class OrderApiRepository {
     if (hasExistingProducts) {
       updatedItems.forEach((newItm) => {
         const targetPId = newItm.productId || newItm.id;
-        const oldItm = prevItems.find(
+        const matchingOldItems = prevItems.filter(
           (oi) =>
             (oi.productId === targetPId || oi.id === targetPId || oi._id === targetPId) &&
             (oi.status || 'ACTIVE') !== 'CANCELLED'
         );
+        const oldItm = matchingOldItems[0] || null;
+        const oldQty = matchingOldItems.reduce((sum, oi) => sum + (Number(oi.quantity) || 0), 0);
         const isCustomItem = Boolean(String(targetPId || '').startsWith('custom-') || newItm.isCustom || newItm.code === 'OFF-MENU');
 
         if (!oldItm) {
@@ -355,7 +357,7 @@ class OrderApiRepository {
             quantity: Number(newItm.quantity) || 1,
             note: newItm.notes || newItm.note || ''
           });
-        } else if (newItm.quantity > oldItm.quantity) {
+        } else if (Number(newItm.quantity) > oldQty) {
           itemsToAdd.push({
             productId: targetPId,
             name: newItm.name || newItm.productName,
@@ -367,10 +369,10 @@ class OrderApiRepository {
             station: newItm.station || newItm.kitchenStation || 'Main Curry',
             kotRequired: newItm.kotRequired !== false,
             isCustom: isCustomItem,
-            quantity: newItm.quantity - oldItm.quantity,
+            quantity: Number(newItm.quantity) - oldQty,
             note: newItm.notes || newItm.note || ''
           });
-        } else if (newItm.quantity < oldItm.quantity) {
+        } else if (Number(newItm.quantity) < oldQty) {
           qtyUpdates.push({
             itemId: oldItm.id || oldItm._id || targetPId,
             quantity: Number(newItm.quantity),

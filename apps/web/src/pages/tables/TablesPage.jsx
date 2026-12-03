@@ -115,9 +115,6 @@ export const TablesPage = () => {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
   const [loading, setLoading] = useState(() => {
-    if (location.state?.refreshFloor || location.state?.updatingTableId) {
-      return true;
-    }
     try {
       const cached = queryClient.getQueryData(queryKeys.tables('branch-main', { areaId: null }));
       return !(Array.isArray(cached) && cached.length > 0);
@@ -181,7 +178,7 @@ export const TablesPage = () => {
 
   const loadFloor = async (forceLoading = false) => {
     try {
-      if (forceLoading || tables.length === 0) {
+      if (forceLoading && tables.length === 0) {
         setLoading(true);
       }
       // Always invalidate local table & order caches so returning to the floor
@@ -283,8 +280,7 @@ export const TablesPage = () => {
   };
 
   useEffect(() => {
-    const shouldForceLoading = Boolean(location.state?.refreshFloor || location.state?.updatingTableId);
-    loadFloor(shouldForceLoading);
+    loadFloor(false);
   }, [location.key]);
 
   // Periodic polling + window focus/visibility refresh to ensure Captain/Cashier always see latest table states

@@ -133,4 +133,71 @@ describe('Captain Order Cancel / Reject & Immediate Table Release', () => {
     assert.equal(releasedTable.status, 'AVAILABLE');
     assert.equal(releasedTable.activeOrderId, null);
   });
+
+  it('merges quantity instead of duplicating line items when adding/updating an existing item on an order and bill', async () => {
+    const createRes = await request
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${captainToken}`)
+      .send({
+        branchId: testBranchId,
+        tableId: testTable._id || testTable.id,
+        items: [{ productId: testProduct._id || testProduct.id, quantity: 1 }],
+        submitImmediately: true,
+      })
+      .expect(201);
+
+    const orderId = createRes.body.data._id || createRes.body.data.id;
+    const itemId = createRes.body.data.items[0]._id || createRes.body.data.items[0].id;
+
+    // Add 2 more of the same product
+    const modRes = await request
+      .post(`/api/v1/orders/${orderId}/items`)
+      .set('Authorization', `Bearer ${captainToken}`)
+      .send({
+        items: [{ productId: testProduct._id || testProduct.id, quantity: 2 }],
+        reason: 'Guest ordered 2 more',
+      })
+      .expect(200);
+
+    const activeItemsAfterAdd = modRes.body.data.order.items.filter(
+      (it) => (it.status || 'ACTIVE') !== 'CANCELLED'
+    );
+    assert.equal(activeItemsAfterAdd.length, 1);
+    assert.equal(activeItemsAfterAdd[0].quantity, 3);
+
+    // Decrease quantity to 2
+    const decRes = await request
+      .post(`/api/v1/orders/${orderId}/update-item-qty`)
+      .set('Authorization', `Bearer ${captainToken}`)
+      .send({
+        itemId,
+        quantity: 2,
+        reason: 'Reduced by 1',
+      })
+      .expect(200);
+
+    const decOrder = decRes.body.data.order || decRes.body.data;
+    const activeItemsAfterDec = decOrder.items.filter(
+      (it) => (it.status || 'ACTIVE') !== 'CANCELLED'
+    );
+    assert.equal(activeItemsAfterDec.length, 1);
+    assert.equal(activeItemsAfterDec[0].quantity, 2);
+
+    // Generate bill and verify only 1 line item with quantity 2
+    const billRes = await request
+      .post(`/api/v1/orders/${orderId}/bill`)
+      .set('Authorization', `Bearer ${captainToken}`)
+      .send({})
+      .expect(201);
+
+    assert.equal(billRes.body.data.items.length, 1);
+    assert.equal(billRes.body.data.items[0].quantity, 2);
+
+    // Clean up by cancelling order so table is released
+    await request
+      .post(`/api/v1/orders/${orderId}/cancel`)
+      .set('Authorization', `Bearer ${captainToken}`)
+      .send({ reason: 'Test cleanup' })
+      .expect(200);
+  });
 });

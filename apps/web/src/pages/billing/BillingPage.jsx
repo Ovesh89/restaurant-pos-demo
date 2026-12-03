@@ -694,7 +694,7 @@ export const BillingPage = () => {
     if (!canModifyAnyOrder || !bill) return;
     try {
       const orderTargetId = bill.orderId || bill.orderNumber;
-      const ord = await orderRepository.getOrder(orderTargetId);
+      const ord = await orderRepository.getOrderById(orderTargetId);
       if (!ord) {
         setActionError('Unable to load order details for this invoice.');
         return;
@@ -792,7 +792,7 @@ export const BillingPage = () => {
       );
 
       // Re-fetch fresh order
-      const freshOrder = await orderRepository.getOrder(orderTargetId);
+      const freshOrder = await orderRepository.getOrderById(orderTargetId);
       setSelectedOrder(freshOrder);
 
       // Regenerate active bill with latest dishes and prices (preserve existing discount if none entered)
