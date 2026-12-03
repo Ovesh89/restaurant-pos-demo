@@ -46,6 +46,9 @@ import { useTranslation } from '../../hooks/useTranslation';
 
 export const OrdersPage = () => {
   const { user, hasPermission, hasAnyPermission } = useAuth();
+  const canModifyAnyOrder = ['admin', 'owner', 'reception', 'receptionist'].includes(
+    String(user?.role || '').toLowerCase()
+  );
   const { t, formatNumber, formatCurrency } = useTranslation();
   const navigate = useNavigate();
 
@@ -728,7 +731,7 @@ export const OrdersPage = () => {
               </Button>
             )}
 
-            {!isCompleted && (
+            {(!isCompleted || canModifyAnyOrder) && (
               <Button
                 variant="secondary"
                 size="sm"
@@ -1126,7 +1129,7 @@ export const OrdersPage = () => {
                             {t('common.details', null, 'Details')}
                           </Button>
 
-                          {!isCompleted && (
+                          {(!isCompleted || canModifyAnyOrder) && (
                             <Button
                               variant="secondary"
                               size="sm"
@@ -1599,7 +1602,7 @@ export const OrdersPage = () => {
                           >
                             +
                           </button>
-                          {isNew && (
+                          {(isNew || canModifyAnyOrder) && (
                             <button
                               type="button"
                               onClick={() => handleRemoveModItem(itm.productId)}

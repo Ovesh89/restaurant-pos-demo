@@ -21,7 +21,8 @@ import {
   ChevronDown,
   ChevronUp,
   Filter,
-  X
+  X,
+  XCircle
 } from 'lucide-react';
 import { tableRepository } from '../../services/repositories/tableRepository';
 import { branchRepository } from '../../services/repositories/branchRepository';
@@ -114,6 +115,9 @@ export const TablesPage = () => {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
   const [loading, setLoading] = useState(() => {
+    if (location.state?.refreshFloor || location.state?.updatingTableId) {
+      return true;
+    }
     try {
       const cached = queryClient.getQueryData(queryKeys.tables('branch-main', { areaId: null }));
       return !(Array.isArray(cached) && cached.length > 0);
@@ -168,11 +172,22 @@ export const TablesPage = () => {
   const [transferError, setTransferError] = useState('');
   const [transferLoading, setTransferLoading] = useState(false);
 
+  // Cancel / Reject Order Modal State
+  const [cancelOrderTarget, setCancelOrderTarget] = useState(null);
+  const [cancelOrderAction, setCancelOrderAction] = useState('CANCEL');
+  const [cancelOrderReason, setCancelOrderReason] = useState('');
+  const [cancelOrderError, setCancelOrderError] = useState('');
+  const [cancelOrderLoading, setCancelOrderLoading] = useState(false);
+
   const loadFloor = async (forceLoading = false) => {
     try {
       if (forceLoading || tables.length === 0) {
         setLoading(true);
       }
+      // Always invalidate local table & order caches so returning to the floor
+      // after any action (order, cancel, reject, shift, billing) shows fresh status.
+      cacheInvalidationService.invalidateTablesLocally();
+      cacheInvalidationService.invalidateOrdersLocally();
       const [tList, aList, oList] = await Promise.all([
         tableRepository.getTables(),
         branchRepository.getAreas(),
@@ -268,20 +283,28 @@ export const TablesPage = () => {
   };
 
   useEffect(() => {
-    loadFloor();
+    const shouldForceLoading = Boolean(location.state?.refreshFloor || location.state?.updatingTableId);
+    loadFloor(shouldForceLoading);
   }, [location.key]);
 
-  // Periodic polling + window focus refresh to ensure Captain/Cashier always see latest table states
+  // Periodic polling + window focus/visibility refresh to ensure Captain/Cashier always see latest table states
   useEffect(() => {
     const handleFocus = () => {
       loadFloor();
     };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        loadFloor();
+      }
+    };
     window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     const interval = setInterval(() => {
       loadFloor();
     }, 5000);
     return () => {
       window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       clearInterval(interval);
     };
   }, []);
@@ -619,8 +642,9 @@ export const TablesPage = () => {
           </div>
 
           {loading ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-500 font-medium">
-              {t('common.loading', 'Loading dining areas...')}
+            <div className="bg-white rounded-2xl border border-slate-200 p-12 flex flex-col items-center justify-center gap-3 text-slate-500 font-medium">
+              <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-blue-600 border-t-transparent" />
+              <span>{updatingTableId ? 'Updating table status...' : t('common.loading', 'Loading dining areas...')}</span>
             </div>
           ) : areas.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-500 font-medium">
@@ -725,8 +749,9 @@ export const TablesPage = () => {
 
           {/* Tables Grid */}
           {loading ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-500 font-medium text-xs">
-              {t('common.loading', 'Loading tables...')}
+            <div className="bg-white rounded-2xl border border-slate-200 p-10 flex flex-col items-center justify-center gap-2.5 text-slate-500 font-medium text-xs">
+              <div className="inline-block animate-spin rounded-full h-7 w-7 border-3 border-blue-600 border-t-transparent" />
+              <span>{updatingTableId ? 'Updating table status...' : t('common.loading', 'Loading tables...')}</span>
             </div>
           ) : displayedTables.filter((tbl) => {
               if (!captainTableSearch.trim()) return true;
@@ -935,8 +960,9 @@ export const TablesPage = () => {
 
           {/* Tables Grid */}
           {loading ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-500 font-medium">
-              {t('common.loading', 'Loading restaurant table floor...')}
+            <div className="bg-white rounded-2xl border border-slate-200 p-12 flex flex-col items-center justify-center gap-3 text-slate-500 font-medium">
+              <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-blue-600 border-t-transparent" />
+              <span>{updatingTableId ? 'Updating table status...' : t('common.loading', 'Loading restaurant table floor...')}</span>
             </div>
           ) : displayedTables.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-500 font-medium">
@@ -1480,6 +1506,23 @@ export const TablesPage = () => {
                 </Button>
               )}
 
+              {(isCaptain || hasAnyPermission([PERMISSIONS.ORDER_CANCEL, PERMISSIONS.ORDER_REJECT])) &&
+                !['COMPLETED', 'CANCELLED', 'REJECTED'].includes(selectedOrder.status) && (
+                <Button
+                  variant="secondary"
+                  icon={XCircle}
+                  onClick={() => {
+                    setCancelOrderTarget(selectedOrder);
+                    setCancelOrderAction(selectedOrder.status === 'WAITING_CONFIRMATION' ? 'REJECT' : 'CANCEL');
+                    setCancelOrderReason('');
+                    setCancelOrderError('');
+                  }}
+                  className="text-rose-700 border-rose-200 bg-rose-50 hover:bg-rose-100 font-bold"
+                >
+                  Cancel / Reject Order
+                </Button>
+              )}
+
               <Button
                 variant="secondary"
                 onClick={() => {
@@ -1769,6 +1812,151 @@ export const TablesPage = () => {
               loading={modLoading}
             >
               Submit Updated Order &amp; Send KOT
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Cancel / Reject Order Modal */}
+      <Modal
+        isOpen={Boolean(cancelOrderTarget)}
+        onClose={() => !cancelOrderLoading && setCancelOrderTarget(null)}
+        title={cancelOrderAction === 'REJECT' ? 'Reject Order & Release Table' : 'Cancel Order & Release Table'}
+        subtitle={`Order #${formatReceiptSequence(cancelOrderTarget?.orderNo || cancelOrderTarget?.orderNumber || '')} • Table ${selectedTable?.tableNo || cancelOrderTarget?.tableNo || ''}`}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const trimmed = cancelOrderReason.trim();
+            if (!trimmed) {
+              setCancelOrderError('Please enter or select a reason.');
+              return;
+            }
+            setCancelOrderLoading(true);
+            setCancelOrderError('');
+            try {
+              const targetId =
+                cancelOrderTarget.id ||
+                cancelOrderTarget._id ||
+                cancelOrderTarget.orderNo ||
+                cancelOrderTarget.orderNumber;
+              const actor = {
+                id: user?.id || 'staff',
+                name: user?.name || 'Staff',
+                role: user?.role || 'staff',
+              };
+              if (cancelOrderAction === 'REJECT') {
+                await orderRepository.rejectOrder(targetId, trimmed, actor);
+              } else {
+                await orderRepository.cancelOrder(targetId, trimmed, actor);
+              }
+              const releasedTableId = selectedTable?.id || cancelOrderTarget?.tableId || null;
+              if (releasedTableId) {
+                handleClearTableDraft(releasedTableId);
+              }
+              setCancelOrderTarget(null);
+              setIsOrderDetailsOpen(false);
+              setSelectedOrder(null);
+              await loadFloor(true);
+              setSuccessMsg('Order cancelled/rejected and table is now available.');
+              setTimeout(() => setSuccessMsg(''), 4000);
+            } catch (err) {
+              setCancelOrderError(err.message || 'Failed to cancel/reject order.');
+            } finally {
+              setCancelOrderLoading(false);
+            }
+          }}
+          className="space-y-4"
+        >
+          {cancelOrderError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{cancelOrderError}</span>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-xl text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setCancelOrderAction('CANCEL')}
+              className={`flex-1 py-2 rounded-lg transition-all ${
+                cancelOrderAction === 'CANCEL'
+                  ? 'bg-rose-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Cancel Order
+            </button>
+            <button
+              type="button"
+              onClick={() => setCancelOrderAction('REJECT')}
+              className={`flex-1 py-2 rounded-lg transition-all ${
+                cancelOrderAction === 'REJECT'
+                  ? 'bg-rose-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Reject Order
+            </button>
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-xs font-bold text-slate-700">Quick Reason</label>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                'Placed by mistake',
+                'Wrong table selected',
+                'Customer changed mind',
+                'Duplicate order',
+              ].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    setCancelOrderReason(preset);
+                    setCancelOrderError('');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                    cancelOrderReason === preset
+                      ? 'bg-rose-50 border-rose-300 text-rose-700'
+                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <Input
+            label="Reason (Mandatory)"
+            placeholder="e.g. Order placed by mistake"
+            value={cancelOrderReason}
+            onChange={(e) => {
+              setCancelOrderReason(e.target.value);
+              if (cancelOrderError) setCancelOrderError('');
+            }}
+            required
+          />
+
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-3 border-t border-slate-100">
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full sm:w-auto"
+              onClick={() => setCancelOrderTarget(null)}
+              disabled={cancelOrderLoading}
+            >
+              Back
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              icon={XCircle}
+              className="w-full sm:w-auto bg-rose-600 hover:bg-rose-700 text-white"
+              loading={cancelOrderLoading}
+            >
+              {cancelOrderAction === 'REJECT' ? 'Confirm Reject & Free Table' : 'Confirm Cancel & Free Table'}
             </Button>
           </div>
         </form>

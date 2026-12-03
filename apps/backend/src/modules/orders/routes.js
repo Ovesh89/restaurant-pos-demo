@@ -3,6 +3,7 @@ import { authenticate } from '../../middleware/auth.js';
 import {
   requirePermissions,
   requireAnyPermission,
+  requireAnyPermissionOrRole,
   ensureBranchAccess,
 } from '../../middleware/permissions.js';
 import { asyncHandler } from '../../middleware/errorHandler.js';
@@ -177,7 +178,7 @@ router.post(
 router.post(
   '/orders/:id/reject',
   authenticate,
-  requireAnyPermission(['order.reject', 'order.confirm']),
+  requireAnyPermissionOrRole(['order.reject', 'order.confirm'], ['CAPTAIN']),
   asyncHandler(async (req, res) => {
     const order = await orderService.rejectOrder({
       orderId: req.params.id,
@@ -228,7 +229,7 @@ router.post(
 router.post(
   '/orders/:id/cancel',
   authenticate,
-  requirePermissions(['order.cancel']),
+  requireAnyPermissionOrRole(['order.cancel'], ['CAPTAIN']),
   asyncHandler(async (req, res) => {
     const order = await orderService.cancelOrder({
       orderId: req.params.id,
@@ -252,8 +253,28 @@ router.post(
       reason: req.body?.reason,
       actorId: req.user.id,
       actorName: req.user.displayName || req.user.username,
+      actorRole: req.user.role,
     });
     return successResponse(res, result, 'Order item cancelled.');
+  })
+);
+
+// POST /api/v1/orders/:id/update-item-qty
+router.post(
+  '/orders/:id/update-item-qty',
+  authenticate,
+  requireAnyPermission(['order.modify', 'order.create']),
+  asyncHandler(async (req, res) => {
+    const result = await orderService.updateOrderItemQuantity({
+      orderId: req.params.id,
+      itemId: req.body?.itemId,
+      quantity: req.body?.quantity,
+      reason: req.body?.reason,
+      actorId: req.user.id,
+      actorName: req.user.displayName || req.user.username,
+      actorRole: req.user.role,
+    });
+    return successResponse(res, result, 'Order item quantity updated.');
   })
 );
 

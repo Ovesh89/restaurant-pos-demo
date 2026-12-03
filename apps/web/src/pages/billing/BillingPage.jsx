@@ -112,6 +112,9 @@ function getDateRangeLabel(filterType, customFrom, customTo) {
 export const BillingPage = () => {
   const { user, role } = useAuth();
   const isCaptain = role === 'captain' || user?.role === 'captain';
+  const canModifyAnyOrder = ['admin', 'owner', 'reception', 'receptionist'].includes(
+    String(role || user?.role || '').toLowerCase()
+  );
   const { t, formatCurrency, formatNumber } = useTranslation();
   const { settings } = useRestaurant();
   const effectiveTaxRate = settings?.defaultTaxRate !== undefined && !isNaN(Number(settings.defaultTaxRate))
@@ -687,6 +690,24 @@ export const BillingPage = () => {
     }
   };
 
+  const handleOpenSettledOrderModify = async (bill) => {
+    if (!canModifyAnyOrder || !bill) return;
+    try {
+      const orderTargetId = bill.orderId || bill.orderNumber;
+      const ord = await orderRepository.getOrder(orderTargetId);
+      if (!ord) {
+        setActionError('Unable to load order details for this invoice.');
+        return;
+      }
+      setSelectedOrder(ord);
+      setActiveBill(bill);
+      await handleOpenBillingModify(ord);
+    } catch (err) {
+      console.error('Failed to load settled order for modification:', err);
+      setActionError(err.message || 'Unable to load order for modification.');
+    }
+  };
+
   const handleAddDishToBillingModified = (prod) => {
     const prodCat = billingCategories.find((c) => (c.id || c._id) === (prod.categoryId || prod.category));
     const kotRequired = prod.kotRequired !== undefined
@@ -774,20 +795,32 @@ export const BillingPage = () => {
       const freshOrder = await orderRepository.getOrder(orderTargetId);
       setSelectedOrder(freshOrder);
 
-      // Regenerate active bill with latest dishes and prices
+      // Regenerate active bill with latest dishes and prices (preserve existing discount if none entered)
+      const effectiveDiscount =
+        Number(discountValue) > 0
+          ? {
+              type: discountType,
+              value: Number(discountValue) || 0,
+              reason: discountReason.trim() || 'Discount'
+            }
+          : activeBill?.discount || {
+              type: 'FIXED',
+              value: 0,
+              reason: 'Discount'
+            };
+
       const freshBill = await billRepository.generateBill({
         order: freshOrder,
-        discount: {
-          type: discountType,
-          value: Number(discountValue) || 0,
-          reason: discountReason.trim() || 'Discount'
-        },
+        discount: effectiveDiscount,
         customer: selectedCustomer,
         taxRate: effectiveTaxRate,
         actor
       });
       setActiveBill(freshBill);
       setPaymentAmount(freshBill.balance > 0 ? freshBill.balance.toString() : '');
+      if (inspectInvoiceBill && (inspectInvoiceBill.id === freshBill.id || inspectInvoiceBill._id === freshBill._id)) {
+        setInspectInvoiceBill(freshBill);
+      }
 
       setIsBillingModifyOpen(false);
       await loadBillingData();
@@ -989,6 +1022,17 @@ export const BillingPage = () => {
               title="Update Post-Settlement Discount"
             >
               {t('billing.discountAmount', null, 'Discount')}
+            </Button>
+          )}
+          {canModifyAnyOrder && (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={Edit2}
+              onClick={() => handleOpenSettledOrderModify(row)}
+              title="Modify Dishes & Re-bill"
+            >
+              {t('common.modify', null, 'Modify')}
             </Button>
           )}
           <Button
@@ -2087,6 +2131,16 @@ export const BillingPage = () => {
                   onClick={() => handleOpenDiscountModal(inspectInvoiceBill)}
                 >
                   {t('billing.discountAmount', null, 'Adjust Discount')}
+                </Button>
+              )}
+              {canModifyAnyOrder && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={Edit2}
+                  onClick={() => handleOpenSettledOrderModify(inspectInvoiceBill)}
+                >
+                  {t('billing.modifyDishes', null, 'Modify Dishes')}
                 </Button>
               )}
 

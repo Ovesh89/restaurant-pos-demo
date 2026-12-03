@@ -322,8 +322,9 @@ class OrderApiRepository {
       });
     }
 
-    // 2. Detect added items or increased quantities
+    // 2. Detect added items or quantity changes
     let itemsToAdd = [];
+    const qtyUpdates = [];
     const hasExistingProducts = updatedItems.some((ni) => {
       const nId = ni.productId || ni.id;
       return prevItems.some((pi) => pi.productId === nId || pi.id === nId || pi._id === nId);
@@ -369,6 +370,11 @@ class OrderApiRepository {
             quantity: newItm.quantity - oldItm.quantity,
             note: newItm.notes || newItm.note || ''
           });
+        } else if (newItm.quantity < oldItm.quantity) {
+          qtyUpdates.push({
+            itemId: oldItm.id || oldItm._id || targetPId,
+            quantity: Number(newItm.quantity),
+          });
         }
       });
     } else {
@@ -389,6 +395,14 @@ class OrderApiRepository {
           quantity: Number(it.quantity) || 1,
           note: it.notes || it.note || ''
         };
+      });
+    }
+
+    for (const qUpd of qtyUpdates) {
+      await apiClient.post(`/orders/${targetOrderId}/update-item-qty`, {
+        itemId: qUpd.itemId,
+        quantity: qUpd.quantity,
+        reason: modificationReason.trim(),
       });
     }
 

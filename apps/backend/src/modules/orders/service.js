@@ -594,6 +594,43 @@ class OrderService {
   }
 
 
+  /**
+   * Release any table associated with an order back to AVAILABLE immediately.
+   */
+  async releaseTableForOrder(order) {
+    if (!order) return;
+    const releasedIds = new Set();
+
+    if (order.tableId) {
+      const updated = await tableRepository.releaseTable(order.tableId);
+      if (updated?._id) releasedIds.add(String(updated._id));
+    }
+
+    if (releasedIds.size === 0 && order.tableNumber) {
+      const tbl = await tableRepository.findOne({
+        branchId: order.branchId,
+        tableNumber: order.tableNumber,
+      });
+      if (tbl) {
+        await tableRepository.releaseTable(tbl._id);
+        releasedIds.add(String(tbl._id));
+      }
+    }
+
+    const orderIds = [order._id, order.id].filter(Boolean).map(String);
+    if (orderIds.length > 0 && order.branchId) {
+      const staleTables = await tableRepository.findMany({
+        branchId: order.branchId,
+        activeOrderId: { $in: orderIds },
+      });
+      for (const tbl of staleTables) {
+        if (!releasedIds.has(String(tbl._id))) {
+          await tableRepository.releaseTable(tbl._id);
+        }
+      }
+    }
+  }
+
   async rejectOrder({ orderId, reason, actorId, actorName }) {
     if (!reason || !String(reason).trim()) {
       throw new ValidationAppError('A non-empty reason is required to reject an order.');
@@ -633,20 +670,7 @@ class OrderService {
     }
 
     // Immediately release the table to AVAILABLE
-    if (order.tableId) {
-      await tableRepository.updateById(order.tableId, {
-        status: 'AVAILABLE',
-        activeOrderId: null,
-      });
-    } else if (order.tableNumber) {
-      const tbl = await tableRepository.findOne({ branchId: order.branchId, tableNumber: order.tableNumber });
-      if (tbl) {
-        await tableRepository.updateById(tbl._id, {
-          status: 'AVAILABLE',
-          activeOrderId: null,
-        });
-      }
-    }
+    await this.releaseTableForOrder(order);
 
     // Cancel any open unsettled bill
     const openBill = await billRepository.findOne({
@@ -702,8 +726,11 @@ class OrderService {
       throw new NotFoundAppError('Order not found.');
     }
 
+    const isPrivilegedEditor = ['admin', 'owner', 'reception', 'receptionist'].includes(
+      String(actorRole || '').toLowerCase()
+    );
     const currentStatus = order.status;
-    if (['COMPLETED', 'CANCELLED', 'REJECTED'].includes(currentStatus)) {
+    if (!isPrivilegedEditor && ['COMPLETED', 'CANCELLED', 'REJECTED'].includes(currentStatus)) {
       throw new StateConflictError(
         `Cannot modify items on order in status '${currentStatus}'.`
       );
@@ -712,7 +739,7 @@ class OrderService {
     const canonicalOrderId = order._id;
 
     const existingBill = await billRepository.findOne({ orderId: canonicalOrderId });
-    if (existingBill && existingBill.status === 'COMPLETED') {
+    if (!isPrivilegedEditor && existingBill && existingBill.status === 'COMPLETED') {
       throw new StateConflictError(
         'Cannot modify items: the bill for this order has already been settled.'
       );
@@ -771,8 +798,10 @@ class OrderService {
       });
     }
 
-    // Automatically synchronize any open pending bill with the new items
-    await billingService.syncUnsettledBill(canonicalOrderId);
+    // Automatically synchronize any open (or completed for privileged editors) bill with the new items
+    await billingService.syncUnsettledBill(canonicalOrderId, null, {
+      includeCompleted: isPrivilegedEditor,
+    });
 
     await notificationService.notify({
       branchId: order.branchId,
@@ -831,7 +860,7 @@ class OrderService {
     }
 
     const currentStatus = order.status;
-    if (['COMPLETED', 'CANCELLED'].includes(currentStatus)) {
+    if (['COMPLETED', 'CANCELLED', 'REJECTED'].includes(currentStatus)) {
       throw new StateConflictError(`Cannot cancel order in status '${currentStatus}'.`);
     }
 
@@ -871,20 +900,7 @@ class OrderService {
       });
     }
 
-    if (order.tableId) {
-      await tableRepository.updateById(order.tableId, {
-        status: 'AVAILABLE',
-        activeOrderId: null,
-      });
-    } else if (order.tableNumber) {
-      const tbl = await tableRepository.findOne({ branchId: order.branchId, tableNumber: order.tableNumber });
-      if (tbl) {
-        await tableRepository.updateById(tbl._id, {
-          status: 'AVAILABLE',
-          activeOrderId: null,
-        });
-      }
-    }
+    await this.releaseTableForOrder(order);
 
     // Cancel any open unsettled bill for this order
     const openBill = await billRepository.findOne({
@@ -1018,7 +1034,7 @@ class OrderService {
     return this.getOrder(orderId);
   }
 
-  async cancelOrderItem({ orderId, itemId, reason, actorId, actorName }) {
+  async cancelOrderItem({ orderId, itemId, reason, actorId, actorName, actorRole = null }) {
     if (!itemId) {
       throw new ValidationAppError('itemId is required.');
     }
@@ -1030,16 +1046,19 @@ class OrderService {
     }
 
     const canonicalOrderId = order._id;
+    const isPrivilegedEditor = ['admin', 'owner', 'reception', 'receptionist'].includes(
+      String(actorRole || '').toLowerCase()
+    );
 
     const currentStatus = order.status;
-    if (['COMPLETED', 'CANCELLED', 'REJECTED'].includes(currentStatus)) {
+    if (!isPrivilegedEditor && ['COMPLETED', 'CANCELLED', 'REJECTED'].includes(currentStatus)) {
       throw new StateConflictError(
         `Cannot cancel items on order in status '${currentStatus}'.`
       );
     }
 
     const existingBill = await billRepository.findOne({ orderId: canonicalOrderId });
-    if (existingBill && existingBill.status === 'COMPLETED') {
+    if (!isPrivilegedEditor && existingBill && existingBill.status === 'COMPLETED') {
       throw new StateConflictError(
         'Cannot remove or cancel item: the bill for this order has already been settled.'
       );
@@ -1138,8 +1157,10 @@ class OrderService {
       });
     }
 
-    // Automatically recalculate and synchronize any open bill with the subtracted amount
-    await billingService.syncUnsettledBill(canonicalOrderId);
+    // Automatically recalculate and synchronize any open (or completed for privileged editors) bill with the subtracted amount
+    await billingService.syncUnsettledBill(canonicalOrderId, null, {
+      includeCompleted: isPrivilegedEditor,
+    });
 
     await orderEventRepository.recordEvent({
       orderId: canonicalOrderId,
@@ -1168,6 +1189,93 @@ class OrderService {
       order: { ...updatedOrder, kots },
       cancellationKot,
     };
+  }
+
+  async updateOrderItemQuantity({ orderId, itemId, quantity, reason = null, actorId, actorName, actorRole = null }) {
+    if (!itemId) {
+      throw new ValidationAppError('itemId is required.');
+    }
+    const nextQty = Number(quantity);
+    if (!Number.isFinite(nextQty) || nextQty <= 0) {
+      return this.cancelOrderItem({ orderId, itemId, reason, actorId, actorName, actorRole });
+    }
+
+    const order = await orderRepository.findById(orderId);
+    if (!order) {
+      throw new NotFoundAppError('Order not found.');
+    }
+
+    const canonicalOrderId = order._id;
+    const isPrivilegedEditor = ['admin', 'owner', 'reception', 'receptionist'].includes(
+      String(actorRole || '').toLowerCase()
+    );
+
+    const currentStatus = order.status;
+    if (!isPrivilegedEditor && ['COMPLETED', 'CANCELLED', 'REJECTED'].includes(currentStatus)) {
+      throw new StateConflictError(
+        `Cannot modify items on order in status '${currentStatus}'.`
+      );
+    }
+
+    const existingBill = await billRepository.findOne({ orderId: canonicalOrderId });
+    if (!isPrivilegedEditor && existingBill && existingBill.status === 'COMPLETED') {
+      throw new StateConflictError(
+        'Cannot modify items: the bill for this order has already been settled.'
+      );
+    }
+    if (existingBill && String(actorRole || '').toLowerCase() === 'captain') {
+      throw new StateConflictError(
+        'Cannot modify items: A bill has already been generated for this order. Captains are not permitted to alter or modify bills.'
+      );
+    }
+
+    const items = [...(order.items || [])];
+    const targetIdx = items.findIndex(
+      (it) => (it._id === itemId || it.id === itemId || it.productId === itemId) && (it.status || 'ACTIVE') !== 'CANCELLED'
+    );
+    if (targetIdx === -1) {
+      throw new NotFoundAppError('Order item not found.');
+    }
+
+    const now = utcNowIso();
+    const targetItem = items[targetIdx];
+    const unitPrice = Number(targetItem.unitPrice ?? targetItem.price ?? 0);
+    items[targetIdx] = {
+      ...targetItem,
+      quantity: nextQty,
+      lineTotal: Math.round(unitPrice * nextQty * 100) / 100,
+      updatedAt: now,
+    };
+
+    const financials = calculateOrderFinancials(items);
+    const updatedOrder = await orderRepository.updateById(canonicalOrderId, {
+      items,
+      financials,
+      updatedAt: now,
+    });
+
+    await billingService.syncUnsettledBill(canonicalOrderId, null, {
+      includeCompleted: isPrivilegedEditor,
+    });
+
+    await auditService.logAction({
+      branchId: order.branchId,
+      actorId,
+      actorName,
+      action: 'ORDER_ITEM_QTY_UPDATED',
+      entityType: 'ORDER',
+      entityId: canonicalOrderId,
+      reason: String(reason || 'Item quantity updated').trim(),
+      metadata: {
+        itemId: targetItem._id || targetItem.id,
+        productName: targetItem.productName,
+        previousQuantity: targetItem.quantity,
+        newQuantity: nextQty,
+      },
+    });
+
+    const kots = await kotService.findByOrder(canonicalOrderId);
+    return { order: { ...updatedOrder, kots } };
   }
 
 

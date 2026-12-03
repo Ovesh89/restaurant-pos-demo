@@ -93,3 +93,35 @@ export function requireRole(allowedRoles = []) {
     return next();
   };
 }
+
+/**
+ * Require either at least one specified permission OR one of the allowed roles.
+ */
+export function requireAnyPermissionOrRole(anyPerms = [], allowedRoles = []) {
+  const normalizedRoles = allowedRoles.map((r) => String(r).toUpperCase());
+  return function checkPermissionOrRole(req, _res, next) {
+    if (!req.user) {
+      return next(new AuthenticationAppError());
+    }
+    if (anyPerms.length > 0 && req.user.hasAnyPermission(anyPerms)) {
+      return next();
+    }
+    const userRoles = [
+      ...(req.user.roleCodes || []),
+      ...(Array.isArray(req.user.roles)
+        ? req.user.roles.map((r) => (typeof r === 'string' ? r : r.code || r.name))
+        : [req.user.roles]),
+      req.user.role || '',
+    ]
+      .filter(Boolean)
+      .map((r) => String(r).toUpperCase());
+    if (userRoles.some((r) => normalizedRoles.includes(r))) {
+      return next();
+    }
+    return next(
+      new PermissionDeniedAppError(
+        `Requires at least one of permission(s): ${anyPerms.join(', ')}`
+      )
+    );
+  };
+}

@@ -80,8 +80,10 @@ class BillingService {
           { $set: { status: 'SERVED', servedAt: now, updatedAt: now } }
         );
       }
-      if (existingBill.status === 'PAYMENT_PENDING') {
-        const refreshed = await this.syncUnsettledBill(canonicalOrderId, discountInput);
+      if (['PAYMENT_PENDING', 'PARTIALLY_PAID'].includes(existingBill.status) || (!isCaptain && existingBill.status === 'COMPLETED')) {
+        const refreshed = await this.syncUnsettledBill(canonicalOrderId, discountInput, {
+          includeCompleted: !isCaptain,
+        });
         if (refreshed) {
           const payments = await paymentRepository.findByBill(refreshed._id || refreshed.id);
           return {
@@ -356,7 +358,7 @@ class BillingService {
    * Automatically synchronizes an existing unsettled bill when order items are modified or removed.
    * Recalculates subtotal, discount, taxes, and balance based on currently active order items.
    */
-  async syncUnsettledBill(orderId, overrideDiscount = null) {
+  async syncUnsettledBill(orderId, overrideDiscount = null, options = {}) {
     const order = await orderRepository.findById(orderId);
     if (!order) return null;
     const canonicalOrderId = order._id;
@@ -368,7 +370,7 @@ class BillingService {
         { orderNumber: order.orderNumber },
       ],
     });
-    if (!bill || bill.status === 'COMPLETED' || bill.status === 'CANCELLED') {
+    if (!bill || bill.status === 'CANCELLED' || (bill.status === 'COMPLETED' && !options.includeCompleted)) {
       return null;
     }
 
@@ -388,6 +390,15 @@ class BillingService {
     });
 
     const now = utcNowIso();
+    const paidDec = toDecimal(bill.paidAmount || '0.00');
+    const balDec = toDecimal(calcResult.balanceAmount || '0.00');
+    let nextStatus = bill.status;
+    if (bill.status === 'COMPLETED' && balDec.gt(0)) {
+      nextStatus = paidDec.gt(0) ? 'PARTIALLY_PAID' : 'PAYMENT_PENDING';
+    } else if (balDec.lte(0) && bill.status !== 'CANCELLED') {
+      nextStatus = 'COMPLETED';
+    }
+
     const updated = await billRepository.updateById(bill._id || bill.id, {
       items: calcResult.items,
       subtotal: calcResult.subtotal,
@@ -402,6 +413,7 @@ class BillingService {
       rounding: calcResult.rounding,
       grandTotal: calcResult.grandTotal,
       balanceAmount: calcResult.balanceAmount,
+      status: nextStatus,
       updatedAt: now,
     });
     return updated;

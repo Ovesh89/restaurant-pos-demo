@@ -221,6 +221,8 @@ export const DEFAULT_ROLE_PERMISSIONS = {
     'order.hold',
     'order.resume',
     'order.submit',
+    'order.reject',
+    'order.cancel',
     'kot.view',
     'kot.send',
     'billing.create',
