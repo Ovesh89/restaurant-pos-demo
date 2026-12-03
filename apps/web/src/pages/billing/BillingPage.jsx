@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Wallet,
   Clock,
+  Edit2,
   Edit3,
   Layers,
   Eye,
