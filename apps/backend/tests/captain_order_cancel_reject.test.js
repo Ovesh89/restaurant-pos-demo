@@ -192,12 +192,100 @@ describe('Captain Order Cancel / Reject & Immediate Table Release', () => {
 
     assert.equal(billRes.body.data.items.length, 1);
     assert.equal(billRes.body.data.items[0].quantity, 2);
+  });
 
-    // Clean up by cancelling order so table is released
-    await request
-      .post(`/api/v1/orders/${orderId}/cancel`)
-      .set('Authorization', `Bearer ${captainToken}`)
-      .send({ reason: 'Test cleanup' })
+  it('allows privileged billing/admin staff to modify items on a COMPLETED order and settled bill', async () => {
+    const adminLoginRes = await request
+      .post('/api/v1/auth/login')
+      .send({ username: 'owner', password: 'owner123' })
       .expect(200);
+    const ownerToken =
+      adminLoginRes.body.data.tokens.access || adminLoginRes.body.data.tokens.accessToken;
+
+    const tblRes = await request
+      .get(`/api/v1/tables?branchId=${testBranchId}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+    const secondTable = tblRes.body.data[1] || testTable;
+
+    // 1. Create order and generate bill
+    const createRes = await request
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        branchId: testBranchId,
+        tableId: secondTable._id || secondTable.id,
+        items: [{ productId: testProduct._id || testProduct.id, quantity: 1 }],
+        submitImmediately: true,
+      })
+      .expect(201);
+
+    const orderId = createRes.body.data._id || createRes.body.data.id;
+
+    const billRes = await request
+      .post(`/api/v1/orders/${orderId}/bill`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({})
+      .expect(201);
+    const billId = billRes.body.data._id || billRes.body.data.id;
+    const grandTotal = billRes.body.data.grandTotal;
+
+    // 2. Settle bill -> order & bill become COMPLETED
+    await request
+      .post(`/api/v1/bills/${billId}/payments`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        mode: 'CASH',
+        amount: grandTotal,
+      })
+      .expect(201);
+
+    await request
+      .post(`/api/v1/bills/${billId}/close`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({})
+      .expect(200);
+
+    // Table must be AVAILABLE immediately after bill settlement
+    const tablesAfterCloseRes = await request
+      .get(`/api/v1/tables?branchId=${testBranchId}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+    const releasedSecondTable = tablesAfterCloseRes.body.data.find(
+      (t) => String(t._id || t.id) === String(secondTable._id || secondTable.id)
+    );
+    assert.equal(releasedSecondTable.status, 'AVAILABLE');
+    assert.equal(releasedSecondTable.activeOrderId, null);
+
+    // 3. Modify COMPLETED order by adding 1 more of the same item
+    const modRes = await request
+      .post(`/api/v1/orders/${orderId}/items`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        items: [{ productId: testProduct._id || testProduct.id, quantity: 1 }],
+        reason: 'Post-settlement adjustment',
+      })
+      .expect(200);
+
+    const activeItems = modRes.body.data.order.items.filter(
+      (it) => (it.status || 'ACTIVE') !== 'CANCELLED'
+    );
+    assert.equal(activeItems.length, 1);
+    assert.equal(activeItems[0].quantity, 2);
+
+    // 4. Decrease quantity on COMPLETED order
+    const itemId = activeItems[0]._id || activeItems[0].id;
+    const qtyRes = await request
+      .post(`/api/v1/orders/${orderId}/update-item-qty`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        itemId,
+        quantity: 1,
+        reason: 'Reverted quantity',
+      })
+      .expect(200);
+
+    const updatedOrder = qtyRes.body.data.order || qtyRes.body.data;
+    assert.equal(updatedOrder.items.filter((i) => (i.status || 'ACTIVE') !== 'CANCELLED')[0].quantity, 1);
   });
 });

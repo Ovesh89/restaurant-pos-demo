@@ -219,7 +219,7 @@ router.post(
       reason: req.body?.reason,
       actorId: req.user.id,
       actorName: req.user.displayName || req.user.username,
-      actorRole: req.user.role,
+      actorRole: req.user.role || req.user.roleCodes?.[0] || '',
     });
     return successResponse(res, result, 'Order items modified successfully.');
   })
@@ -253,7 +253,7 @@ router.post(
       reason: req.body?.reason,
       actorId: req.user.id,
       actorName: req.user.displayName || req.user.username,
-      actorRole: req.user.role,
+      actorRole: req.user.role || req.user.roleCodes?.[0] || '',
     });
     return successResponse(res, result, 'Order item cancelled.');
   })
@@ -272,7 +272,7 @@ router.post(
       reason: req.body?.reason,
       actorId: req.user.id,
       actorName: req.user.displayName || req.user.username,
-      actorRole: req.user.role,
+      actorRole: req.user.role || req.user.roleCodes?.[0] || '',
     });
     return successResponse(res, result, 'Order item quantity updated.');
   })

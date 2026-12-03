@@ -113,7 +113,7 @@ function getDateRangeLabel(filterType, customFrom, customTo) {
 export const BillingPage = () => {
   const { user, role } = useAuth();
   const isCaptain = role === 'captain' || user?.role === 'captain';
-  const canModifyAnyOrder = ['admin', 'owner', 'reception', 'receptionist'].includes(
+  const canModifyAnyOrder = ['admin', 'owner', 'manager', 'reception', 'receptionist', 'cashier'].includes(
     String(role || user?.role || '').toLowerCase()
   );
   const { t, formatCurrency, formatNumber } = useTranslation();

@@ -20,6 +20,19 @@ import { orderRepository, orderEventRepository } from './repositories.js';
 import { resolveOperationalTimeRange } from '../../utils/operationalTime.js';
 
 
+const PRIVILEGED_ORDER_EDITORS = new Set([
+  'admin',
+  'owner',
+  'manager',
+  'reception',
+  'receptionist',
+  'cashier',
+]);
+
+function isPrivilegedOrderEditor(actorRole) {
+  return PRIVILEGED_ORDER_EDITORS.has(String(actorRole || '').toLowerCase());
+}
+
 export function recalculateItemLineAmounts(item, newQty, now = utcNowIso()) {
   const unitPrice = formatMoney(item.unitPrice ?? item.price ?? 0);
   const taxConfig = item.taxConfig || { rate: '5.00', mode: 'EXCLUSIVE' };
@@ -756,9 +769,7 @@ class OrderService {
       throw new NotFoundAppError('Order not found.');
     }
 
-    const isPrivilegedEditor = ['admin', 'owner', 'reception', 'receptionist'].includes(
-      String(actorRole || '').toLowerCase()
-    );
+    const isPrivilegedEditor = isPrivilegedOrderEditor(actorRole);
     const currentStatus = order.status;
     if (!isPrivilegedEditor && ['COMPLETED', 'CANCELLED', 'REJECTED'].includes(currentStatus)) {
       throw new StateConflictError(
@@ -1097,9 +1108,7 @@ class OrderService {
     }
 
     const canonicalOrderId = order._id;
-    const isPrivilegedEditor = ['admin', 'owner', 'reception', 'receptionist'].includes(
-      String(actorRole || '').toLowerCase()
-    );
+    const isPrivilegedEditor = isPrivilegedOrderEditor(actorRole);
 
     const currentStatus = order.status;
     if (!isPrivilegedEditor && ['COMPLETED', 'CANCELLED', 'REJECTED'].includes(currentStatus)) {
@@ -1257,9 +1266,7 @@ class OrderService {
     }
 
     const canonicalOrderId = order._id;
-    const isPrivilegedEditor = ['admin', 'owner', 'reception', 'receptionist'].includes(
-      String(actorRole || '').toLowerCase()
-    );
+    const isPrivilegedEditor = isPrivilegedOrderEditor(actorRole);
 
     const currentStatus = order.status;
     if (!isPrivilegedEditor && ['COMPLETED', 'CANCELLED', 'REJECTED'].includes(currentStatus)) {

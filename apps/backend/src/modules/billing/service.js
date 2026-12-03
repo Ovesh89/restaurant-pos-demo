@@ -439,6 +439,36 @@ class BillingService {
     return paginated;
   }
 
+  async _releaseTableForOrder({ tableId = null, branchId = null, tableNumber = null, orderId = null }) {
+    if (tableId) {
+      await tableRepository.updateById(tableId, {
+        status: 'AVAILABLE',
+        activeOrderId: null,
+      });
+    }
+    if (orderId) {
+      const idCandidates = Array.from(new Set([orderId, String(orderId)].filter(Boolean)));
+      const tablesByOrder = await tableRepository.findMany({
+        $or: idCandidates.map((id) => ({ activeOrderId: id })),
+      });
+      for (const tbl of tablesByOrder) {
+        await tableRepository.updateById(tbl._id, {
+          status: 'AVAILABLE',
+          activeOrderId: null,
+        });
+      }
+    }
+    if (!tableId && branchId && tableNumber) {
+      const tbl = await tableRepository.findByBranchAndNumber(branchId, tableNumber);
+      if (tbl) {
+        await tableRepository.updateById(tbl._id, {
+          status: 'AVAILABLE',
+          activeOrderId: null,
+        });
+      }
+    }
+  }
+
   async closeBill({ billId, actorId, actorName }) {
     const bill = await billRepository.findById(billId);
     if (!bill) {
@@ -446,6 +476,12 @@ class BillingService {
     }
 
     if (bill.status === 'COMPLETED') {
+      await this._releaseTableForOrder({
+        tableId: bill.tableId,
+        branchId: bill.branchId,
+        tableNumber: bill.tableNumber,
+        orderId: bill.orderId,
+      });
       const payments = await paymentRepository.findByBill(billId);
       return { ...bill, payments };
     }
@@ -469,8 +505,9 @@ class BillingService {
     });
 
     const orderId = bill.orderId;
+    let existingOrder = null;
     if (orderId) {
-      const existingOrder = await orderRepository.findById(orderId);
+      existingOrder = await orderRepository.findById(orderId);
       const prevOrderStatus = existingOrder?.status || 'BILLING';
 
       await orderRepository.updateStatus(orderId, 'COMPLETED', {
@@ -496,13 +533,12 @@ class BillingService {
       });
     }
 
-    const tableId = bill.tableId;
-    if (tableId) {
-      await tableRepository.updateById(tableId, {
-        status: 'AVAILABLE',
-        activeOrderId: null,
-      });
-    }
+    await this._releaseTableForOrder({
+      tableId: bill.tableId || existingOrder?.tableId,
+      branchId: bill.branchId || existingOrder?.branchId,
+      tableNumber: bill.tableNumber || existingOrder?.tableNumber,
+      orderId,
+    });
 
     const customerId = bill.customerId;
     if (customerId) {

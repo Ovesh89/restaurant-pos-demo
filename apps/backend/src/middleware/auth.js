@@ -66,6 +66,7 @@ export async function authenticate(req, _res, next) {
       isActive: Boolean(userDoc.isActive),
       roles,
       roleCodes,
+      role: roleCodes[0] || '',
       permissions: Array.from(permissionsSet).sort(),
       hasPermission(perm) {
         if (roleCodes.includes('OWNER') || roleCodes.includes('ADMIN')) return true;
