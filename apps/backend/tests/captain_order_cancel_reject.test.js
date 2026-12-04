@@ -288,4 +288,59 @@ describe('Captain Order Cancel / Reject & Immediate Table Release', () => {
     const updatedOrder = qtyRes.body.data.order || qtyRes.body.data;
     assert.equal(updatedOrder.items.filter((i) => (i.status || 'ACTIVE') !== 'CANCELLED')[0].quantity, 1);
   });
+
+  it('allows Captain to remove an item from an order and releases table immediately when Captain prints/generates bill', async () => {
+    const prodRes = await request
+      .get(`/api/v1/menu/products?branchId=${testBranchId}`)
+      .set('Authorization', `Bearer ${captainToken}`)
+      .expect(200);
+    const products = prodRes.body.data.items || prodRes.body.data;
+    const secondProduct = products[1] || testProduct;
+
+    const createRes = await request
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${captainToken}`)
+      .send({
+        branchId: testBranchId,
+        tableId: testTable._id || testTable.id,
+        items: [
+          { productId: testProduct._id || testProduct.id, quantity: 1 },
+          { productId: secondProduct._id || secondProduct.id, quantity: 1 },
+        ],
+        submitImmediately: true,
+      })
+      .expect(201);
+
+    const orderId = createRes.body.data._id || createRes.body.data.id;
+    const secondItemId = createRes.body.data.items[1]._id || createRes.body.data.items[1].id;
+
+    // Captain removes an item from the ordered list
+    const removeRes = await request
+      .post(`/api/v1/orders/${orderId}/cancel-item`)
+      .set('Authorization', `Bearer ${captainToken}`)
+      .send({ itemId: secondItemId, reason: 'Customer removed item' })
+      .expect(200);
+
+    const activeAfterRemove = removeRes.body.data.order.items.filter(
+      (i) => (i.status || 'ACTIVE') !== 'CANCELLED'
+    );
+    assert.equal(activeAfterRemove.length, 1);
+
+    // Captain prints/generates bill -> table must immediately become AVAILABLE
+    await request
+      .post(`/api/v1/orders/${orderId}/bill`)
+      .set('Authorization', `Bearer ${captainToken}`)
+      .send({ completeOrder: true })
+      .expect(201);
+
+    const tablesRes = await request
+      .get(`/api/v1/tables?branchId=${testBranchId}`)
+      .set('Authorization', `Bearer ${captainToken}`)
+      .expect(200);
+    const tbl = tablesRes.body.data.find(
+      (t) => String(t._id || t.id) === String(testTable._id || testTable.id)
+    );
+    assert.equal(tbl.status, 'AVAILABLE');
+    assert.equal(tbl.activeOrderId, null);
+  });
 });

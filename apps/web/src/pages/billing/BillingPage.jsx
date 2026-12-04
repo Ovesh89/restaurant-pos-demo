@@ -588,6 +588,7 @@ export const BillingPage = () => {
       printService.printInvoice(currentBill, selectedOrder, selectedCustomer, null, {
         paymentMode,
         upiId: configuredUpiId,
+        printedByName: user?.name || user?.displayName || user?.username || '',
       });
 
       // 4. Close checkout desk and refresh queue
@@ -652,6 +653,7 @@ export const BillingPage = () => {
     printService.printInvoice(activeBill, selectedOrder, selectedCustomer, null, {
       paymentMode,
       upiId: configuredUpiId,
+      printedByName: user?.name || user?.displayName || user?.username || '',
     });
   };
 
@@ -661,6 +663,7 @@ export const BillingPage = () => {
 
     printService.printInvoice(bill, null, { name: bill.customerName, mobile: bill.customerMobile }, null, {
       upiId: configuredUpiId,
+      printedByName: user?.name || user?.displayName || user?.username || '',
     });
   };
 
@@ -2278,6 +2281,8 @@ export const BillingPage = () => {
                       printService.printInvoice(updatedSettledBill, null, {
                         name: updatedSettledBill.customerName,
                         mobile: updatedSettledBill.customerMobile
+                      }, null, {
+                        printedByName: user?.name || user?.displayName || user?.username || '',
                       });
                     }}
                   >

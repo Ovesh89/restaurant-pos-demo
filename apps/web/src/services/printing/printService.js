@@ -435,7 +435,14 @@ export class PrintService {
     const rawBillNo = bill.billNo || bill.billNumber || 'INV-000';
     const rawOrderNo = bill.orderNo || bill.orderNumber || order?.orderNo || order?.orderNumber || 'N/A';
     const rawTableNo = bill.tableNo || bill.tableNumber || order?.tableNo || order?.tableNumber || '';
-    const cashierName = bill.generatedByName || bill.generatedBy || 'Staff';
+    const cashierName =
+      options?.printedByName ||
+      bill.printedByName ||
+      bill.generatedByName ||
+      bill.captainName ||
+      order?.captainName ||
+      bill.generatedBy ||
+      'Staff';
 
     // Sequence format: strictly 3 digits (e.g. 001, 002)
     const cleanBillNo = formatReceiptSequence(rawBillNo);
@@ -763,7 +770,7 @@ export class PrintService {
             <span class="meta-right"><b>DATE :</b> ${dateStr}</span>
           </div>
           <div class="meta-row">
-            <span class="meta-left"><b>CASHIER  :</b> ${cleanCashier}</span>
+            <span class="meta-left"><b>CAPTAIN  :</b> ${cleanCashier}</span>
             <span class="meta-right"><b>TIME :</b> ${timeStr}</span>
           </div>
           ${guest && guest.name ? `

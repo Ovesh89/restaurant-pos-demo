@@ -943,7 +943,8 @@ export const CreateOrderPage = () => {
           table: printTable,
           upiId: configuredUpiId,
           paymentMode: 'UPI',
-          forceQr: true
+          forceQr: true,
+          printedByName: user?.name || user?.displayName || user?.username || '',
         }
       );
     } catch (err) {
@@ -1138,6 +1139,7 @@ export const CreateOrderPage = () => {
           upiId: configuredUpiId,
           paymentMode: 'UPI',
           forceQr: true,
+          printedByName: user?.name || user?.displayName || user?.username || '',
         }
       );
 
@@ -1157,6 +1159,9 @@ export const CreateOrderPage = () => {
       setExistingOrder(null);
       setActiveBill(null);
       setCart([]);
+
+      cacheInvalidationService.invalidateTables();
+      cacheInvalidationService.invalidateOrders();
 
       // Redirect to tables list where table is now available
       const targetTableId = selectedTable?.id || targetOrder?.tableId || null;

@@ -245,7 +245,7 @@ router.post(
 router.post(
   '/orders/:id/cancel-item',
   authenticate,
-  requirePermissions(['order.cancel']),
+  requireAnyPermissionOrRole(['order.cancel'], ['CAPTAIN']),
   asyncHandler(async (req, res) => {
     const result = await orderService.cancelOrderItem({
       orderId: req.params.id,
